@@ -1,0 +1,7 @@
+*.mp4 binary
+*.png binary
+*.d64 binary
+*.prg binary
+*.html text eol=lf
+*.asm text eol=lf
+*.template text eol=lf
