@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tidebell • The Drowned Spire</title>
+<style>
+*{box-sizing:border-box}html{background:#0b0e16;color:#f4eed9;font:14px system-ui,sans-serif}
+body{margin:0;min-height:100svh;display:grid;place-items:center;overscroll-behavior:none}
+main{width:min(94vw,800px,calc((100svh - 160px)*1.6));margin:18px auto}
+header,footer,.gamepad{display:flex;align-items:center;justify-content:space-between}
+header{margin-bottom:14px;letter-spacing:2px;color:#99dcd6;font:bold 14px monospace}
+header b{color:#f1dd8c;margin-left:10px;font-size:12px}
+button{color:inherit;cursor:pointer;background:#202738;border:1px solid #394357;border-radius:8px;font:inherit;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+#sound{font:12px monospace;padding:7px 10px}
+canvas{display:block;width:100%;image-rendering:pixelated;background:black;box-shadow:0 0 0 2px #313c50,0 16px 70px #0006;touch-action:none}
+footer{line-height:1.55;font-size:13px;color:#abb5ca;margin-top:16px;gap:14px;flex-wrap:wrap}
+strong{color:#ecdc98;font-weight:600}
+.gamepad{display:none;touch-action:none;margin:24px auto 0;width:95%;max-width:520px}
+.pad{display:grid;grid-template-columns:repeat(3,54px);grid-template-rows:repeat(3,50px);gap:3px}
+.pad button{font:22px monospace;box-shadow:0 3px #020508;color:#a6e2e0}
+.fire{width:88px;height:88px;border-radius:50%;background:#c85754;border:3px solid #e37d76;box-shadow:0 5px #722e32;font:bold 17px monospace}
+button.down{transform:translateY(3px);background:#477584;box-shadow:none}
+.fire.down{background:#f68767}
+@media(any-pointer:coarse),(max-width:700px){main{width:min(94vw,730px)}.gamepad{display:flex}footer{font-size:12px;gap:6px}.desktop{display:none}}
+@media(max-height:520px) and (orientation:landscape) and (any-pointer:coarse){
+main{width:min(61vw,140svh)}.pad{position:fixed;left:1vw;top:40%;grid-template-columns:repeat(3,5.5vw);grid-template-rows:repeat(3,5.5vw)}
+.fire{position:fixed;right:3vw;top:42%;width:13vw;height:13vw}header,footer{display:none}.gamepad{margin:0}}
+</style></head>
+<body><main>
+<header><span>TIDEBELL <b>C64</b></span><button id="sound">SOUND ON</button></header>
+<canvas id="screen" width="320" height="200" aria-label="Tidebell game. Press Space or tap the screen to start."></canvas>
+<section class="gamepad" aria-label="Touch controls">
+<div class="pad"><button data-bit="1" style="grid-column:2" aria-label="Up">▲</button>
+<button data-bit="4" style="grid-area:2/1" aria-label="Left">◀</button>
+<button data-bit="8" style="grid-area:2/3" aria-label="Right">▶</button>
+<button data-bit="2" style="grid-area:3/2" aria-label="Down">▼</button></div>
+<button class="fire" data-bit="16">FIRE</button></section>
+<footer><span class="desktop"><strong>WASD / arrows</strong> Move &nbsp; <strong>Space</strong> Start or swing</span>
+<span><strong>Flute</strong> Tap each direction in order. Fire cancels.</span></footer>
+</main><script>
+'use strict';
+// Small game-specific 6510 runner. It executes the same bytes as the PRG.
+// Raster polling marks frame boundaries. No system ROMs are required.
+const file=Uint8Array.from(atob('##PRG##'),s=>s.charCodeAt(0)),m=new Uint8Array(65536);
+m.set(file.subarray(2),file[0]+256*file[1]);
+let pc=2061,a=0,x=0,y=0,c=0,z=false,n=false,sp=255,odd=false,joy=0;
+function nz(v){v&=255;z=v===0;n=v&128;return v}
+function word(){return m[pc++]+256*m[pc++]}
+function indirect(){const j=m[pc++];return m[j]+256*m[(j+1)&255]}
+function read(i){if(i===0xd012)return (odd=!odd)?249:250;if(i===0xdc00)return 255-joy;if(i===0xdc01)return 255;return m[i]}
+function push(v){m[256+sp]=v;sp=(sp-1)&255}
+function pop(){sp=(sp+1)&255;return m[256+sp]}
+function branch(t){let offset=(m[pc++]<<24)>>24;if(t)pc+=offset}
+function adc(v){let r=a+v+c;a=nz(r);c=+(r>255)}
+function compare(u,v){nz(u-v);c=+(u>=v)}
+function asl(v){c=v>>7;return nz(v<<1)}
+function lsr(v){c=v&1;return nz(v>>1)}
+function rol(v){let t=c;c=v>>7;return nz(v*2+t)}
+function frame(input){
+ joy=input;let i,count=0;
+ do{
+ if(++count>250000)throw Error('Frame did not end');
+ switch(m[pc++]){
+##OPS##
+ default:throw Error('Unexpected opcode at '+(pc-1).toString(16))
+ }
+ }while(pc!==##SYNC##);
+}
+const screenEl=document.querySelector('canvas'),ctx=screenEl.getContext('2d',{alpha:false}),img=ctx.createImageData(320,200),pixels=new Uint32Array(img.data.buffer);
+const palette=['000000','ffffff','9e4646','82d8d1','b25aaf','5cb052','353aa1','f2ed83','ae6a38','6a431e','da7a75','494950','82828a','a5f39d','797fea','c1c1c7'].map(s=>0xff000000|parseInt(s.slice(4),16)<<16|parseInt(s.slice(2,4),16)<<8|parseInt(s.slice(0,2),16));
+function render(){
+ for(let k=0;k<1000;k++){
+ const col=m[0x4000+k],base=Math.floor(k/40)*2560+(k%40)*8;
+ for(let j=0;j<8;j++){
+ let b=m[0x6000+k*8+j],p=base+320*j;
+ for(let h=6;h>=0;h-=2){
+ let v=b>>h&3;
+ const rgb=palette[v===0?0:v===1?col>>4:v===2?col&15:m[0xd800+k]&15];
+ pixels[p++]=rgb;pixels[p++]=rgb;
+ }}}
+ for(let k=7;k>=0;k--){
+ if(!(m[0xd015]&(1<<k)))continue;
+ let sx=m[0xd000+2*k]+((m[0xd010]>>k&1)*256)-24,sy=m[0xd001+2*k]-50;
+ const mult=k===1?2:1;
+ const start=0x4000+64*m[0x43f8+k];
+ for(let j=0;j<21;j++)for(let q=0;q<12;q++){
+ const v=m[start+j*3+(q>>2)]>>(6-(q%4)*2)&3;
+ if(!v)continue;
+ const rgb=palette[m[v===1?0xd025:v===3?0xd026:0xd027+k]&15],px=sx+2*q*mult,py=sy+j*mult;
+ for(let yy=py;yy<py+mult;yy++)for(let xx=px;xx<px+2*mult;xx++)if(xx>=0&&xx<320&&yy>=0&&yy<200)pixels[yy*320+xx]=rgb;
+ }}
+ ctx.putImageData(img,0,0);
+}
+// Approximate the three SID voices with Web Audio.
+let audio,voices=[],muted=false;
+function unlock(){
+ if(!window.AudioContext)return;
+ if(!audio){
+ audio=new AudioContext();
+ for(let i=0;i<3;i++){
+ const osc=audio.createOscillator(),gain=audio.createGain();osc.type='triangle';gain.gain.value=0;
+ osc.connect(gain);gain.connect(audio.destination);osc.start();voices.push({osc,gain,prev:-1});
+ }
+ }
+ if(audio.state==='suspended')audio.resume().catch(()=>{});
+}
+function music(){
+ if(!audio)return;
+ voices.forEach(({osc,gain,prev},i)=>{
+ const j=0xd400+7*i,hz=(m[j+1]*256+m[j])*.058725,gate=m[j+4]&1,noise=m[j+4]&128;
+ const level=muted||!gate||document.hidden?0:noise?.014:i===0?.077:.047;
+ const change=level*100000+hz;
+ if(change===prev)return;
+ voices[i].prev=change;
+ osc.type=noise?'sawtooth':'triangle';osc.frequency.value=hz;
+ gain.gain.setTargetAtTime(level,audio.currentTime,level?.009:.054);
+ });
+}
+const held=new Map(),buttons=[...document.querySelectorAll('[data-bit]')];
+let pending=0;
+function press(id,bit){unlock();pending|=bit;held.set(id,bit);feedback()}
+function release(id){held.delete(id);feedback()}
+function input(){let bits=0;held.forEach(k=>bits|=k);return bits}
+function feedback(){const bits=input();buttons.forEach(b=>b.classList.toggle('down',!!(bits&+b.dataset.bit)))}
+for(const btn of [...buttons,screenEl]){
+ btn.addEventListener('pointerdown',e=>{e.preventDefault();btn.setPointerCapture(e.pointerId);press(e.pointerId,+btn.dataset.bit||16)});
+ for(const t of ['pointerup','pointercancel','lostpointercapture'])btn.addEventListener(t,e=>release(e.pointerId));
+ btn.addEventListener('contextmenu',e=>e.preventDefault());
+}
+const controls={ArrowUp:1,ArrowDown:2,ArrowLeft:4,ArrowRight:8,KeyW:1,KeyS:2,KeyA:4,KeyD:8,Space:16,Enter:16};
+onkeydown=e=>{if(controls[e.code]){e.preventDefault();if(!e.repeat)press(e.code,controls[e.code])}};
+onkeyup=e=>release(e.code);
+onblur=()=>{held.clear();pending=0;feedback()};
+document.addEventListener('visibilitychange',music);
+document.querySelector('#sound').onclick=e=>{unlock();muted=!muted;e.currentTarget.textContent=muted?'SOUND OFF':'SOUND ON';music();e.currentTarget.blur()};
+frame(0);render();
+let prev=performance.now();
+function run(now){
+ let dirty=false;
+ if(now-prev>140)prev=now-20;
+ while(now-prev>=20){frame(input()|pending);pending=0;prev+=20;dirty=true}
+ if(dirty){render();music()}
+ requestAnimationFrame(run);
+}
+requestAnimationFrame(run);
+</script></body></html>

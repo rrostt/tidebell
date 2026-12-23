@@ -1,0 +1,10 @@
+node_modules/
+__pycache__/
+.venv/
+.env
+.env.*
+.DS_Store
+/source/assets.inc
+/source/Tidebell.prg
+/source/Tidebell.d64
+/source/Tidebell.html
